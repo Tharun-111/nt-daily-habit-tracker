@@ -1,30 +1,24 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:nt_daily_habit_tracker/main.dart';
-
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:nt_daily_habit_tracker/services/api_service.dart';
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
-
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('Local create, idempotent completion, profile isolation and delete', () async {
+    SharedPreferences.setMockInitialValues({});
+    final a = await ApiService.getOrCreateUser('Sample A');
+    final b = await ApiService.getOrCreateUser('Sample B');
+    expect((await ApiService.getOrCreateUser('Sample A')).id, a.id);
+    final h = await ApiService.createHabit(a.id, 'Read', 'Example', '#4CAF50');
+    expect((await ApiService.getHabits(a.id)).length, 1);
+    expect((await ApiService.getHabits(b.id)).isEmpty, true);
+    await ApiService.completeHabit(h.id!);
+    await ApiService.completeHabit(h.id!);
+    expect((await ApiService.getCompletions(h.id!)).length, 1);
+    final streak = await ApiService.getStreak(h.id!);
+    expect(streak.streak, 1);
+    expect(streak.longestStreak, 1);
+    await ApiService.deleteHabit(h.id!);
+    expect((await ApiService.getHabits(a.id)).isEmpty, true);
+    expect((await ApiService.getCompletions(h.id!)).isEmpty, true);
   });
 }
