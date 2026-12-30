@@ -146,3 +146,8 @@ MIT License
 ## Author
 
 Created as a learning project for fullstack mobile development.
+
+
+## GitHub Pages portfolio version
+
+The `portfolio-demo` branch retains the Flutter UI while replacing the unavailable localhost backend with browser-local preferences. Fictional profile labels are not real accounts; no data is sent to a server. Flutter tests check profile isolation, create and delete, duplicate daily completion, and streak consistency before the web build is published.
