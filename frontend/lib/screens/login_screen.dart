@@ -25,7 +25,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = true);
 
     try {
-      developer.log('[LOGIN] Starting login with username: ${_usernameController.text}', name: 'LoginScreen');
+      developer.log('[LOGIN] Starting local profile', name: 'LoginScreen');
       await context.read<HabitProvider>().initializeUser(_usernameController.text);
       developer.log('[LOGIN] User initialized successfully', name: 'LoginScreen');
       if (mounted) {
@@ -94,7 +94,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 20),
               const Text(
-                'Enter your username to get started',
+                'Portfolio demo — use a fictional profile name. Habits stay in this browser.',
                 style: TextStyle(
                   fontSize: 16,
                   color: Colors.grey,
@@ -104,7 +104,7 @@ class _LoginScreenState extends State<LoginScreen> {
               TextField(
                 controller: _usernameController,
                 decoration: InputDecoration(
-                  hintText: 'Your username',
+                  hintText: 'Fictional profile name',
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
