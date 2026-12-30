@@ -17,10 +17,12 @@ class HabitProvider extends ChangeNotifier {
       currentUser = await ApiService.getOrCreateUser(username);
       await loadHabits();
     } catch (e, st) {
-      developer.log('Error initializing user: $e', name: 'HabitProvider', error: e, stackTrace: st);
+      developer.log('Error initializing local profile', name: 'HabitProvider', error: e, stackTrace: st);
+      rethrow;
+    } finally {
+      isLoading = false;
+      notifyListeners();
     }
-    isLoading = false;
-    notifyListeners();
   }
 
   Future<void> loadHabits() async {
