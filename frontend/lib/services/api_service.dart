@@ -1,136 +1,85 @@
-import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 
+// The public portfolio build is entirely local. A profile is a browser
+// label, not an authenticated account. No network request is performed.
 class ApiService {
-  // Use 127.0.0.1 instead of localhost for web compatibility
-  static const String baseUrl = 'http://127.0.0.1:5000/api';
-
-  // Get or create user
+  static const _key = 'nt_habits_portfolio_v1';
+  static Future<Map<String, dynamic>> _read() async {
+    final prefs = await SharedPreferences.getInstance();
+    final text = prefs.getString(_key);
+    return text == null
+        ? {'users': [], 'habits': [], 'completions': [], 'nextId': 1}
+        : Map<String, dynamic>.from(jsonDecode(text));
+  }
+  static Future<void> _write(Map<String, dynamic> data) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(_key, jsonEncode(data))) {
+      throw StateError('Could not save local records');
+    }
+  }
+  static List<Map<String, dynamic>> _rows(Map<String, dynamic> data, String key) =>
+      (data[key] as List).map((x) => Map<String, dynamic>.from(x)).toList();
+  static int _id(Map<String, dynamic> data) {
+    final id = data['nextId'] as int;
+    data['nextId'] = id + 1;
+    return id;
+  }
+  static String _date(DateTime now) =>
+      '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  static int _day(String date) {
+    final d = DateTime.parse(date);
+    return DateTime.utc(d.year, d.month, d.day).millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+  }
   static Future<User> getOrCreateUser(String username) async {
-    try {
-      final response = await http.post(
-        Uri.parse('$baseUrl/user'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'username': username}),
-      );
-
-      if (response.statusCode == 200) {
-        return User.fromJson(jsonDecode(response.body));
-      } else {
-        throw Exception('Failed to create/get user');
-      }
-    } catch (e) {
-      throw Exception('Error: $e');
+    final name = username.trim();
+    if (name.isEmpty || name.length > 60) throw ArgumentError('Use a short fictional profile name');
+    final data = await _read();
+    final users = _rows(data, 'users');
+    for (final user in users) {
+      if (user['username'] == name) return User.fromJson(user);
     }
+    final user = {'id': _id(data), 'username': name, 'created_at': DateTime.now().toIso8601String()};
+    users.add(user); data['users'] = users; await _write(data);
+    return User.fromJson(user);
   }
-
-  // Get all habits
   static Future<List<Habit>> getHabits(int userId) async {
-    try {
-      final response = await http.get(
-        Uri.parse('$baseUrl/habits/$userId'),
-      );
-
-      if (response.statusCode == 200) {
-        final List<dynamic> data = jsonDecode(response.body);
-        return data.map((json) => Habit.fromJson(json)).toList();
-      } else {
-        throw Exception('Failed to fetch habits');
-      }
-    } catch (e) {
-      throw Exception('Error: $e');
-    }
+    final data = await _read();
+    return _rows(data, 'habits').where((h) => h['user_id'] == userId).map(Habit.fromJson).toList();
   }
-
-  // Create a new habit
   static Future<Habit> createHabit(int userId, String name, String description, String color) async {
-    try {
-      final response = await http.post(
-        Uri.parse('$baseUrl/habits'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'user_id': userId,
-          'name': name,
-          'description': description,
-          'color': color,
-        }),
-      );
-
-      if (response.statusCode == 200) {
-        return Habit.fromJson(jsonDecode(response.body));
-      } else {
-        throw Exception('Failed to create habit');
-      }
-    } catch (e) {
-      throw Exception('Error: $e');
-    }
+    final data = await _read();
+    if (!_rows(data, 'users').any((u) => u['id'] == userId)) throw StateError('Profile does not exist');
+    if (name.trim().isEmpty || name.length > 100) throw ArgumentError('Provide a habit name');
+    final row = {'id': _id(data), 'user_id': userId, 'name': name.trim(), 'description': description, 'color': color, 'created_at': DateTime.now().toIso8601String()};
+    data['habits'] = [..._rows(data,'habits'), row]; await _write(data);
+    return Habit.fromJson(row);
   }
-
-  // Delete a habit
   static Future<void> deleteHabit(int habitId) async {
-    try {
-      final response = await http.delete(
-        Uri.parse('$baseUrl/habits/$habitId'),
-      );
-
-      if (response.statusCode != 200) {
-        throw Exception('Failed to delete habit');
-      }
-    } catch (e) {
-      throw Exception('Error: $e');
-    }
+    final data = await _read();
+    data['habits'] = _rows(data, 'habits').where((h) => h['id'] != habitId).toList();
+    data['completions'] = _rows(data, 'completions').where((c) => c['habit_id'] != habitId).toList();
+    await _write(data);
   }
-
-  // Mark habit as completed
   static Future<void> completeHabit(int habitId) async {
-    try {
-      final response = await http.post(
-        Uri.parse('$baseUrl/completions'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'habit_id': habitId}),
-      );
-
-      if (response.statusCode != 200) {
-        throw Exception('Failed to complete habit');
-      }
-    } catch (e) {
-      throw Exception('Error: $e');
-    }
+    final data = await _read();
+    if (!_rows(data, 'habits').any((h) => h['id'] == habitId)) throw StateError('Habit does not exist');
+    final completions = _rows(data,'completions'), now = DateTime.now(), day = _date(now);
+    if (completions.any((c) => c['habit_id'] == habitId && c['completed_date'] == day)) return;
+    completions.add({'id':_id(data), 'habit_id':habitId, 'completed_date':day, 'completed_at':now.toIso8601String()});
+    data['completions'] = completions; await _write(data);
   }
-
-  // Get completions for a habit
   static Future<List<Completion>> getCompletions(int habitId) async {
-    try {
-      final response = await http.get(
-        Uri.parse('$baseUrl/completions/$habitId'),
-      );
-
-      if (response.statusCode == 200) {
-        final List<dynamic> data = jsonDecode(response.body);
-        return data.map((json) => Completion.fromJson(json)).toList();
-      } else {
-        throw Exception('Failed to fetch completions');
-      }
-    } catch (e) {
-      throw Exception('Error: $e');
-    }
+    final data = await _read();
+    return _rows(data,'completions').where((c)=>c['habit_id']==habitId).map(Completion.fromJson).toList();
   }
-
-  // Get streak for a habit
   static Future<Streak> getStreak(int habitId) async {
-    try {
-      final response = await http.get(
-        Uri.parse('$baseUrl/streak/$habitId'),
-      );
-
-      if (response.statusCode == 200) {
-        return Streak.fromJson(jsonDecode(response.body));
-      } else {
-        throw Exception('Failed to fetch streak');
-      }
-    } catch (e) {
-      throw Exception('Error: $e');
-    }
+    final all = (await getCompletions(habitId)).map((c)=>_day(c.completedDate)).toSet().toList()..sort();
+    if (all.isEmpty) return Streak(streak:0,longestStreak:0);
+    var best=1, run=1;
+    for(var i=1;i<all.length;i++){run=all[i]==all[i-1]+1?run+1:1;if(run>best)best=run;}
+    final today=_day(_date(DateTime.now()));
+    return Streak(streak:(all.last==today||all.last==today-1)?run:0,longestStreak:best);
   }
 }
